@@ -33,6 +33,12 @@ enum GradeStatus {
   TEACHER_APPROVED
 }
 
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum ExamEventType {
   PASTE
   COPY
@@ -40,6 +46,7 @@ enum ExamEventType {
   TAB_SWITCH
   WINDOW_BLUR
   CONTEXT_MENU
+  BROWSER_CHANGE
 }
 
 enum ReportAnalysisType {
@@ -69,6 +76,7 @@ model User {
 
   teacherAssignments TeacherAssignment[]
   studentAssignments StudentAssignment[]
+  classJoinRequests  ClassJoinRequest[]
   pedagogicalReports PedagogicalReport[]
   questionImages     QuestionImage[]
 }
@@ -191,6 +199,7 @@ model Class {
   subject            Subject             @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   teacherAssignments TeacherAssignment[]
   studentAssignments StudentAssignment[]
+  joinRequests       ClassJoinRequest[]
   examAssignments    ExamAssignment[]
 }
 
@@ -221,6 +230,22 @@ model StudentAssignment {
 
   @@index([userId])
   @@index([classId])
+}
+
+model ClassJoinRequest {
+  id          String            @id @default(cuid())
+  classId     String
+  userId      String
+  status      JoinRequestStatus @default(PENDING)
+  createdAt   DateTime          @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+
+  class   Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, userId])
+  @@index([classId, status])
 }
 
 // Exams
@@ -287,6 +312,7 @@ model ExamSession {
   finishedAt DateTime?
   status     SessionStatus @default(PENDING)
   score      Float?
+  browserId  String?
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @default(now()) @updatedAt
 
@@ -323,12 +349,12 @@ model Answer {
 model ExamEvent {
   id             String        @id @default(cuid())
   sessionId      String
-  examQuestionId String
+  examQuestionId String?
   type           ExamEventType
   createdAt      DateTime      @default(now())
 
-  session      ExamSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  examQuestion ExamQuestion @relation(fields: [examQuestionId], references: [id], onDelete: Cascade)
+  session      ExamSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  examQuestion ExamQuestion? @relation(fields: [examQuestionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
   @@index([examQuestionId])
