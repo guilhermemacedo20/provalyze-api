@@ -34,9 +34,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       : null;
 
     if (!user || user.anonymizedAt) {
-      throw new UnauthorizedException(
-        'Seu usuário se encontra excluido.',
-      );
+      throw new UnauthorizedException('Seu usuário se encontra excluido.');
     }
 
     const skip = this.reflector.getAllAndOverride<boolean>(SKIP_TERMS_KEY, [
