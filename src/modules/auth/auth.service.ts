@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -9,6 +11,7 @@ import {
   ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
+  RefreshTokenDto,
   RegisterDto,
   ResetPasswordDto,
 } from './dto/auth.dto';
@@ -19,9 +22,15 @@ import { JwtService } from '@nestjs/jwt';
 import { LogsService } from 'src/infra/logs/logs.service';
 import { MailService } from 'src/infra/mail/mail.service';
 import { PrismaService } from 'src/infra/prisma/prisma.service';
-import { Role } from '@prisma/client';
+import { Role, User } from '@prisma/client';
 
 const MAX_RESET_ATTEMPTS = 5;
+const CODE_TTL_MS = 10 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_CODE_SENDS = 5;
+const SEND_WINDOW_MS = 60 * 60 * 1000;
+const REFRESH_TOKEN_EXPIRES_IN = '5d';
+const SESSION_EXPIRED = 'Sessão expirada. Faça login novamente.';
 
 @Injectable()
 export class AuthService {
@@ -59,16 +68,10 @@ export class AuthService {
       throw new UnauthorizedException(message);
     }
 
-    const accessToken = this.jwt.sign({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-    });
-
     await this.logs.audit('User login', user.id);
 
     return {
-      accessToken,
+      ...this.issueTokens(user),
       user: {
         id: user.id,
         name: user.name,
@@ -82,18 +85,91 @@ export class AuthService {
     };
   }
 
+  async refresh(data: RefreshTokenDto) {
+    let payload: { id: string; type?: string; tokenVersion?: number };
+    try {
+      payload = await this.jwt.verifyAsync(data.refreshToken);
+    } catch {
+      throw new UnauthorizedException(SESSION_EXPIRED);
+    }
+
+    if (payload.type !== 'refresh') {
+      throw new UnauthorizedException(SESSION_EXPIRED);
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.id },
+    });
+
+    if (
+      !user ||
+      user.anonymizedAt ||
+      user.tokenVersion !== payload.tokenVersion
+    ) {
+      throw new UnauthorizedException(SESSION_EXPIRED);
+    }
+
+    return { accessToken: this.jwt.sign(this.tokenPayload(user)) };
+  }
+
+  private tokenPayload(user: User) {
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+    };
+  }
+
+  private issueTokens(user: User) {
+    const payload = this.tokenPayload(user);
+    return {
+      accessToken: this.jwt.sign(payload),
+      refreshToken: this.jwt.sign(
+        { ...payload, type: 'refresh' },
+        { expiresIn: REFRESH_TOKEN_EXPIRES_IN },
+      ),
+    };
+  }
+
   async forgotPassword(body: ForgotPasswordDto) {
     const email = body.email;
     const user = await this.prisma.user.findUnique({ where: { email } });
     const resetCode = generateCode();
     const resetCodeHashed = await bcrypt.hash(resetCode, 10);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + CODE_TTL_MS);
 
     const message =
       'Se o e-mail existir, enviaremos um código para redefinir a senha.';
 
     if (!user || user.anonymizedAt) {
       return { message };
+    }
+
+    const current = await this.prisma.passwordResetToken.findUnique({
+      where: { userId: user.id },
+    });
+    const sinceLastSend = current
+      ? Date.now() - (current.expiresAt.getTime() - CODE_TTL_MS)
+      : Infinity;
+
+    if (sinceLastSend < RESEND_COOLDOWN_MS) {
+      throw new HttpException(
+        'Aguarde 1 minuto para solicitar um novo código.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const sendCount =
+      current && !current.usedAt && sinceLastSend < SEND_WINDOW_MS
+        ? current.sendCount
+        : 0;
+
+    if (sendCount >= MAX_CODE_SENDS) {
+      throw new HttpException(
+        'Limite de 5 códigos atingido. Tente novamente em 1 hora.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
     await this.logs.audit('Forgot password', user.id);
@@ -107,12 +183,14 @@ export class AuthService {
         code: resetCodeHashed,
         expiresAt,
         usedAt: null,
+        sendCount: 1,
       },
       update: {
         code: resetCodeHashed,
         attempts: 0,
         expiresAt,
         usedAt: null,
+        sendCount: sendCount + 1,
       },
     });
     return { message };
@@ -169,6 +247,7 @@ export class AuthService {
         where: { id: user.id },
         data: {
           password: passwordHash,
+          tokenVersion: { increment: 1 },
           ...(needsTerms
             ? { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION }
             : {}),
@@ -224,14 +303,17 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(data.newPassword, 10);
 
-    await this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: user.id },
-      data: { password: hashedPassword },
+      data: { password: hashedPassword, tokenVersion: { increment: 1 } },
     });
 
     await this.logs.audit('Change password', user.id);
 
-    return { message: 'Senha redefinida com sucesso.' };
+    return {
+      message: 'Senha redefinida com sucesso.',
+      ...this.issueTokens(updated),
+    };
   }
 
   async registerUser(data: RegisterDto) {

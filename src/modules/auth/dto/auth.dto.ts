@@ -103,6 +103,11 @@ export class RegisterDto {
   acceptTerms!: boolean;
 }
 
+export class RefreshTokenDto {
+  @IsString()
+  refreshToken!: string;
+}
+
 export class AcceptTermsDto {
   @Equals(true, { message: TERMS_MESSAGE })
   acceptTerms!: boolean;

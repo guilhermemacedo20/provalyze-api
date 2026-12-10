@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { CreateUserDto, UpdateUserDto } from './dto/users.dto';
 import { Prisma, Role } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import { PrismaService } from 'src/infra/prisma/prisma.service';
 import { MailService } from 'src/infra/mail/mail.service';
 
@@ -169,7 +170,7 @@ export class UsersService {
     }
   }
 
-  async deleteUser(req: any, id: string) {
+  async deleteUser(req: any, id: string, password?: string) {
     const isAdmin = req.user.role === Role.ADMIN;
     const isCoordinator = req.user.role === Role.COORDINATOR;
     const isSelf = req.user.id === id;
@@ -186,6 +187,15 @@ export class UsersService {
 
     if (!existing || existing.anonymizedAt) {
       throw new NotFoundException('Usuário não encontrado');
+    }
+
+    if (
+      isSelf &&
+      (!password ||
+        !existing.password ||
+        !(await bcrypt.compare(password, existing.password)))
+    ) {
+      throw new BadRequestException('Senha incorreta.');
     }
 
     if (

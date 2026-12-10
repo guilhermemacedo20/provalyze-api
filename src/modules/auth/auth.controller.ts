@@ -7,6 +7,7 @@ import {
   ResetPasswordDto,
   ChangePasswordDto,
   RegisterDto,
+  RefreshTokenDto,
 } from './dto/auth.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt.guard';
 import { SkipTerms } from 'src/common/decorators/skip-terms.decorator';
@@ -19,6 +20,11 @@ export class AuthController {
   @Post('login')
   login(@Body() body: LoginDto) {
     return this.authService.loginUser(body);
+  }
+
+  @Post('refresh')
+  refresh(@Body() body: RefreshTokenDto) {
+    return this.authService.refresh(body);
   }
 
   @Post('forgot-password')

@@ -67,6 +67,7 @@ model User {
   anonymizedAt DateTime?
   termsAcceptedAt DateTime?
   termsVersion    String?
+  tokenVersion    Int      @default(0)
   
   passwordResetTokens PasswordResetToken?
   themes    Theme[]
@@ -99,6 +100,7 @@ model PasswordResetToken {
   userId    String    @unique
   code      String
   attempts  Int       @default(0)
+  sendCount Int       @default(0)
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())

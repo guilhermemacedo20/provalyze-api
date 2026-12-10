@@ -25,16 +25,24 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     const request = context
       .switchToHttp()
-      .getRequest<{ user?: { id: string } }>();
+      .getRequest<{ user?: { id: string; tokenVersion?: number } }>();
     const user = request.user
       ? await this.prisma.user.findUnique({
           where: { id: request.user.id },
-          select: { termsVersion: true, anonymizedAt: true },
+          select: {
+            termsVersion: true,
+            anonymizedAt: true,
+            tokenVersion: true,
+          },
         })
       : null;
 
     if (!user || user.anonymizedAt) {
       throw new UnauthorizedException('Seu usuário se encontra excluido.');
+    }
+
+    if (user.tokenVersion !== request.user?.tokenVersion) {
+      throw new UnauthorizedException('Sessão expirada. Faça login novamente.');
     }
 
     const skip = this.reflector.getAllAndOverride<boolean>(SKIP_TERMS_KEY, [
