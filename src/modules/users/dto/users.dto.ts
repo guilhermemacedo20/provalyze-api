@@ -1,4 +1,5 @@
 import {
+  IsOptional,
   IsEmail,
   IsEnum,
   IsNotEmpty,
@@ -47,4 +48,10 @@ export class UpdateUserDto {
 
   @IsEnum(Role)
   role!: Role;
+}
+
+export class DeleteUserDto {
+  @IsOptional()
+  @IsString()
+  password?: string;
 }

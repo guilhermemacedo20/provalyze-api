@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { CreateUserDto, UpdateUserDto } from './dto/users.dto';
+import { CreateUserDto, DeleteUserDto, UpdateUserDto } from './dto/users.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt.guard';
 import { RolesGuard } from 'src/common/guards/role.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -50,7 +50,11 @@ export class UsersController {
 
   @Delete(':id')
   @Roles(`ADMIN`, `COORDINATOR`, `STUDENT`, `TEACHER`)
-  deleteUser(@Req() req: any, @Param('id') id: string) {
-    return this.usersService.deleteUser(req, id);
+  deleteUser(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: DeleteUserDto,
+  ) {
+    return this.usersService.deleteUser(req, id, body?.password);
   }
 }

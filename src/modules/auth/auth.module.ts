@@ -23,7 +23,7 @@ import { MailModule } from 'src/infra/mail/mail.module';
           secret,
           signOptions: {
             expiresIn: (config.get<string>('JWT_EXPIRES_IN') ??
-              '1d') as `${number}d`,
+              '15m') as `${number}m`,
           },
         };
       },

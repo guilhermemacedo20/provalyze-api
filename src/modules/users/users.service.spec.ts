@@ -5,6 +5,10 @@ import { UsersService } from './users.service';
 import { prismaMock } from 'src/test/mocks/prisma.mock';
 import { mailMock } from 'src/test/mocks/mail.mock';
 
+jest.mock('bcrypt', () => ({
+  compare: jest.fn().mockResolvedValue(true),
+}));
+
 describe('UsersService', () => {
   const service = new UsersService(
     prismaMock as unknown as PrismaService,
@@ -20,11 +24,16 @@ describe('UsersService', () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: '1',
       role: Role.TEACHER,
+      password: 'hash',
     });
 
     prismaMock.user.update.mockResolvedValue({ id: '1' });
 
-    await service.deleteUser({ user: { id: '1', role: Role.TEACHER } }, '1');
+    await service.deleteUser(
+      { user: { id: '1', role: Role.TEACHER } },
+      '1',
+      'Senha123',
+    );
 
     expect(prismaMock.user.update).toHaveBeenCalledWith({
       where: { id: '1' },
@@ -116,13 +125,14 @@ describe('UsersService', () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: '1',
       role: Role.ADMIN,
+      password: 'hash',
     });
     prismaMock.user.count.mockResolvedValue(1);
 
-    await expect(service.deleteUser(admin, '1')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    await expect(service.deleteUser(admin, '1')).rejects.toEqual(
+    await expect(
+      service.deleteUser(admin, '1', 'Senha123'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.deleteUser(admin, '1', 'Senha123')).rejects.toEqual(
       expect.objectContaining({
         message: 'Não é possível excluir o único administrador do sistema.',
       }),
@@ -135,11 +145,12 @@ describe('UsersService', () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: '1',
       role: Role.ADMIN,
+      password: 'hash',
     });
     prismaMock.user.count.mockResolvedValue(2);
     prismaMock.user.delete.mockResolvedValue({ id: '1' });
 
-    await service.deleteUser(admin, '1');
+    await service.deleteUser(admin, '1', 'Senha123');
 
     expect(prismaMock.user.count).toHaveBeenCalledWith({
       where: { role: Role.ADMIN, anonymizedAt: null },
@@ -148,7 +159,12 @@ describe('UsersService', () => {
   });
 
   describe('exclusão de aluno', () => {
-    const student = { id: 's1', name: 'Maria Souza', role: Role.STUDENT };
+    const student = {
+      id: 's1',
+      name: 'Maria Souza',
+      role: Role.STUDENT,
+      password: 'hash',
+    };
     const studentReq = { user: { id: 's1', role: Role.STUDENT } };
 
     beforeEach(() => {
@@ -158,7 +174,7 @@ describe('UsersService', () => {
     it('apaga fisicamente o aluno sem nenhuma prova realizada', async () => {
       prismaMock.examSession.count.mockResolvedValue(0);
 
-      const result = await service.deleteUser(studentReq, 's1');
+      const result = await service.deleteUser(studentReq, 's1', 'Senha123');
 
       expect(result).toEqual({ id: 's1', anonymized: false });
       expect(prismaMock.studentAssignment.deleteMany).toHaveBeenCalledWith({
@@ -198,7 +214,7 @@ describe('UsersService', () => {
         { id: 'r3', content: { gaps: [] } },
       ]);
 
-      const result = await service.deleteUser(studentReq, 's1');
+      const result = await service.deleteUser(studentReq, 's1', 'Senha123');
 
       expect(result).toEqual({ id: 's1', anonymized: true });
       expect(prismaMock.pedagogicalReport.findMany).toHaveBeenCalledWith({

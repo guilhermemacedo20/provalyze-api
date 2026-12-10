@@ -39,6 +39,7 @@ describe('AuthService', () => {
       registrationNumber: null,
       termsAcceptedAt: acceptedAt,
       termsVersion: TERMS_VERSION,
+      tokenVersion: 0,
       password: 'passwordHash',
     });
     jest.mocked(bcrypt.compare).mockResolvedValue(true as never);
@@ -48,6 +49,7 @@ describe('AuthService', () => {
       service.loginUser({ email: 'ana@escola.edu.br', password: 'Senha123' }),
     ).resolves.toEqual({
       accessToken: 'token',
+      refreshToken: 'token',
       user: {
         id: '1',
         name: 'Ana',
@@ -64,6 +66,7 @@ describe('AuthService', () => {
       id: '1',
       email: 'ana@escola.edu.br',
       role: 'STUDENT',
+      tokenVersion: 0,
     });
   });
 
@@ -132,6 +135,8 @@ describe('AuthService', () => {
     });
     jest.mocked(bcrypt.compare).mockResolvedValue(true as never);
     jest.mocked(bcrypt.hash).mockResolvedValue('new-hash' as never);
+    prismaMock.user.update.mockResolvedValue({ id: '1', tokenVersion: 1 });
+    jwt.sign.mockReturnValue('token');
 
     await expect(
       service.changePassword(request, {
@@ -139,11 +144,15 @@ describe('AuthService', () => {
         actualPassword: 'Senha123',
         newPassword: 'Senha321',
       }),
-    ).resolves.toEqual({ message: 'Senha redefinida com sucesso.' });
+    ).resolves.toEqual({
+      message: 'Senha redefinida com sucesso.',
+      accessToken: 'token',
+      refreshToken: 'token',
+    });
 
     expect(prismaMock.user.update).toHaveBeenCalledWith({
       where: { id: '1' },
-      data: { password: 'new-hash' },
+      data: { password: 'new-hash', tokenVersion: { increment: 1 } },
     });
   });
 
@@ -381,6 +390,7 @@ describe('AuthService', () => {
         where: { id: '1' },
         data: {
           password: 'newPasswordHash',
+          tokenVersion: { increment: 1 },
           termsAcceptedAt: expect.any(Date),
           termsVersion: TERMS_VERSION,
         },
@@ -406,7 +416,7 @@ describe('AuthService', () => {
 
       expect(prismaMock.user.update).toHaveBeenCalledWith({
         where: { id: '1' },
-        data: { password: 'newPasswordHash' },
+        data: { password: 'newPasswordHash', tokenVersion: { increment: 1 } },
       });
       expect(logsMock.audit).not.toHaveBeenCalledWith(
         `Accept terms on password reset (v${TERMS_VERSION})`,
